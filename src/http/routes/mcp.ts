@@ -248,7 +248,19 @@ export function buildMcpRoutes(params: {
         }
       });
 
-      return toFetchResponse(res);
+      const fetchResponse = await toFetchResponse(res);
+
+      // @hono/node-server + fetch-to-node interact to produce both
+      // Content-Length: 0 and Transfer-Encoding: chunked for empty 202/204
+      // responses, which is invalid per RFC 7230 §3.3.2 and causes Node.js
+      // undici (used by the MCP SDK client) to reject the response with
+      // "fetch failed: Response does not match the HTTP/1.1 protocol".
+      // Returning a clean null-body Response avoids the streaming path entirely.
+      if (fetchResponse.status === 202 || fetchResponse.status === 204) {
+        return new Response(null, { status: fetchResponse.status });
+      }
+
+      return fetchResponse;
     } catch (error) {
       // Cleanup on error as well
       if (requestId !== undefined) {
